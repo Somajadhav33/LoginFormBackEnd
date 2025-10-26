@@ -12,19 +12,34 @@ const port = process.env.PORT || 5000;
 app.use(cors());
 app.use(express.json());
 
-// PostgreSQL connection setup
 const pool = new Pool({
-  user: process.env.POSTGRES_USER,
-  host: process.env.POSTGRES_HOST,
-  database: process.env.POSTGRES_DB,
-  password: process.env.POSTGRES_PASSWORD,
-  port: process.env.POSTGRES_PORT || 5432,
-  ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false } // Required for Neon
 });
 
-// ✅ CREATE TABLE (run once in PGAdmin or via script)
 const initializeDb = async () => {
-  console.log("✅ PostgreSQL connected & users table ready.");
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        username VARCHAR(255) UNIQUE NOT NULL,
+        password TEXT NOT NULL,
+        age INTEGER,
+        gender VARCHAR(50),
+        no VARCHAR(50),
+        jwt TEXT
+      );
+      CREATE TABLE IF NOT EXISTS students (
+        id SERIAL PRIMARY KEY,
+        name VARCHAR(255) NOT NULL,
+        age INTEGER,
+        stclass VARCHAR(50)
+      );
+    `);
+    console.log("✅ PostgreSQL connected & tables ready.");
+  } catch (error) {
+    console.error("❌ Database initialization error:", error.message);
+  }
 };
 
 // ✅ Signup route
@@ -41,7 +56,7 @@ app.post("/signup", async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    const jwtToken = jwt.sign({username}, process.env.JWT_SECRET, {expiresIn: '1h'});
+    const jwtToken = jwt.sign({ username }, process.env.JWT_SECRET, { expiresIn: '1h' });
 
     await pool.query(
       "INSERT INTO users (username, password, age, gender, no, jwt) VALUES ($1, $2, $3, $4, $5, $6)",
@@ -71,7 +86,7 @@ app.post("/login", async (req, res) => {
     const isPasswordValid = await bcrypt.compare(password, user.password);
 
     if (isPasswordValid) {
-      res.json({ login: true, message: "Login successful" , token: user.jwt });
+      res.json({ login: true, message: "Login successful", token: user.jwt });
     } else {
       res.json({ login: false, message: "Invalid password" });
     }
